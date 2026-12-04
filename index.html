@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revisión de Stock Bajo</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--tx:#1b1f24;--mut:#69727d;--bd:#e1e4e8;--ac:#1f4e78;--ok:#1a7f37;--warn:#c55a11;--bad:#c00000}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--tx)}
+header{position:sticky;top:0;z-index:5;background:var(--ac);color:#fff;padding:10px 12px 8px}
+h1{margin:0;font-size:17px}
+.sub{font-size:12px;opacity:.85}
+.bar{height:6px;background:rgba(255,255,255,.3);border-radius:3px;margin-top:6px;overflow:hidden}
+.bar i{display:block;height:100%;background:#7ee787;width:0}
+.tabs{display:flex;gap:6px;padding:8px 12px 0;overflow-x:auto}
+.tab{flex:1;min-width:96px;border:1px solid var(--bd);background:#fff;border-radius:8px;padding:6px 8px;text-align:center;cursor:pointer;font-size:13px}
+.tab b{display:block;font-size:17px}
+.tab.on{border-color:var(--ac);box-shadow:0 0 0 2px var(--ac) inset}
+.filters{display:flex;gap:6px;padding:8px 12px;flex-wrap:wrap}
+.filters input,.filters select{flex:1;min-width:130px;padding:9px;border:1px solid var(--bd);border-radius:8px;font-size:15px;background:#fff}
+.list{padding:0 12px 80px;display:grid;gap:8px}
+@media(min-width:760px){.list{grid-template-columns:1fr 1fr}}
+.it{background:var(--card);border:1px solid var(--bd);border-left:5px solid var(--bd);border-radius:10px;padding:10px}
+.it.bajo{border-left-color:var(--warn)}.it.cero{border-left-color:#777}.it.neg{border-left-color:var(--bad)}
+.it.rev{opacity:.7;background:#f0faf2}
+.d{font-weight:600}
+.m{font-size:12px;color:var(--mut);margin-top:2px}
+.st{display:flex;gap:6px;margin:8px 0;flex-wrap:wrap}
+.pill{background:#f0f2f4;border-radius:6px;padding:3px 8px;font-size:13px}
+.pill.t{font-weight:700}
+.pill.neg{background:#fde8e8;color:var(--bad)}
+.row{display:flex;gap:6px;align-items:center;margin-top:6px}
+.row label{font-size:12px;color:var(--mut);white-space:nowrap}
+.row input{padding:8px;border:1px solid var(--bd);border-radius:8px;font-size:15px;width:84px}
+.row input.nota{flex:1;width:auto}
+.btns{display:flex;gap:6px;margin-top:8px}
+.btns button{flex:1;padding:9px 4px;border:1px solid var(--bd);background:#fff;border-radius:8px;font-size:13px;cursor:pointer}
+.btns button.on.ok{background:var(--ok);color:#fff;border-color:var(--ok)}
+.btns button.on.rep{background:var(--warn);color:#fff;border-color:var(--warn)}
+.btns button.on.aj{background:var(--ac);color:#fff;border-color:var(--ac)}
+.foot{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--bd);padding:8px 12px;display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mut)}
+.foot button{margin-left:auto;padding:8px 12px;border:1px solid var(--ac);background:#fff;color:var(--ac);border-radius:8px;cursor:pointer}
+.msg{padding:30px;text-align:center;color:var(--mut)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Revisión de stock bajo</h1>
+  <div class="sub" id="prog">Cargando…</div>
+  <div class="bar"><i id="bar"></i></div>
+</header>
+<div class="tabs" id="tabs"></div>
+<div class="filters">
+  <input id="q" type="search" placeholder="Buscar por descripción o código">
+  <select id="cat"><option value="">Todas las categorías</option></select>
+  <select id="est">
+    <option value="">Todos los estados</option>
+    <option value="pend">Pendientes</option>
+    <option value="ok">Revisados</option>
+    <option value="rep">A reponer</option>
+    <option value="aj">A ajustar</option>
+  </select>
+</div>
+<div class="list" id="list"><div class="msg">Cargando…</div></div>
+<div class="foot"><span id="sync">Sin conexión de guardado</span><button id="copy">Copiar resumen</button></div>
+
+<script>window.CFG={url:"https://nhfsqfgmzesghajsghik.supabase.co",key:"sb_publishable_41VoVy8ksdylyRQo93vkoA_FRA-ZcV_"};</script>
+<script>
+const GR=[{k:'bajo',t:'Stock 1 a 2'},{k:'cero',t:'Stock cero'},{k:'neg',t:'Negativo'}];
+let DATA=[],REV={},grupo='bajo',db=null,timers={};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>Number.isInteger(n)?String(n):n.toFixed(1);
+
+async function init(){
+  try{ const rr=await fetch(CFG.url+'/rest/v1/productos_revision?select=*&order=id',{headers:{apikey:CFG.key,Authorization:'Bearer '+CFG.key}}); if(!rr.ok) throw 0; DATA=(await rr.json()).map(x=>{const loc=+x.loc,dep=+x.dep,tot=loc+dep;return {id:'p'+x.id,cod:x.cod,d:x.d,cat:x.cat,emp:x.emp,loc,dep,tot,g:tot<0?'neg':tot===0?'cero':'bajo'}}); }catch(e){ $('list').innerHTML='<div class="msg">No se pudo cargar la lista.</div>'; return; }
+  const cats=[...new Set(DATA.map(x=>x.cat))].sort();
+  $('cat').innerHTML='<option value="">Todas las categorías</option>'+cats.map(c=>`<option>${esc(c)}</option>`).join('');
+  ['q','cat','est'].forEach(i=>$(i).addEventListener('input',render));
+  $('copy').onclick=copiar;
+  render();
+  connect();
+}
+const H=()=>({apikey:CFG.key,Authorization:'Bearer '+CFG.key,'Content-Type':'application/json'});
+const T=()=>CFG.url.replace(/\/$/,'')+'/rest/v1/revisiones_stock';
+let quien=''; try{quien=localStorage.getItem('quien')||''}catch(e){}
+async function cargar(){
+  try{
+    const r=await fetch(T()+'?select=*',{headers:H()});
+    if(!r.ok) throw 0;
+    const rows=await r.json(); const m={};
+    rows.forEach(x=>{m[x.id]={e:x.estado||'',c:x.conteo,n:x.nota||'',p:x.por||''}});
+    if(!Object.keys(pend).length){REV=m; $('sync').textContent='Guardado y compartido ✔'; const ae=document.activeElement; if(!ae||ae.tagName!=='INPUT') render(); else updateHead();}
+  }catch(e){ $('sync').textContent='Sin conexión — reintentando'; }
+}
+function connect(){
+  db=true; cargar(); setInterval(cargar,20000);
+}
+const pend={};
+function save(id,patch){
+  REV[id]=Object.assign({},REV[id]||{},patch);
+  updateHead();
+  if(!db) return;
+  clearTimeout(timers[id]); pend[id]=1;
+  timers[id]=setTimeout(async()=>{
+    const r=REV[id];
+    try{
+      const res=await fetch(T(),{method:'POST',headers:Object.assign(H(),{Prefer:'resolution=merge-duplicates,return=minimal'}),
+        body:JSON.stringify({id,estado:r.e||'',conteo:r.c==null?null:r.c,nota:r.n||'',por:quien,updated_at:new Date().toISOString()})});
+      if(!res.ok) throw 0; delete pend[id]; $('sync').textContent='Guardado y compartido ✔';
+    }catch(e){ $('sync').textContent='Error al guardar — se reintenta'; setTimeout(()=>save(id,{}),5000); }
+  },500);
+}
+function updateHead(){
+  const tot=DATA.length,hechos=DATA.filter(x=>(REV[x.id]||{}).e).length;
+  $('prog').textContent=`${hechos} de ${tot} revisados`;
+  $('bar').style.width=(tot?hechos/tot*100:0)+'%';
+  GR.forEach(g=>{const n=DATA.filter(x=>x.g===g.k),h=n.filter(x=>(REV[x.id]||{}).e).length;const el=document.querySelector(`[data-g=${g.k}] small`);if(el)el.textContent=`${h}/${n.length}`});
+}
+function render(){
+  $('tabs').innerHTML=GR.map(g=>`<div class="tab ${g.k===grupo?'on':''}" data-g="${g.k}">${g.t}<b>${DATA.filter(x=>x.g===g.k).length}</b><small></small></div>`).join('');
+  document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{grupo=t.dataset.g;render()});
+  const q=$('q').value.trim().toLowerCase(),cat=$('cat').value,est=$('est').value;
+  const rows=DATA.filter(x=>x.g===grupo&&(!cat||x.cat===cat)&&(!q||(x.d+' '+x.cod).toLowerCase().includes(q))).filter(x=>{
+    const e=(REV[x.id]||{}).e||''; return !est||(est==='pend'?!e:e===est)});
+  $('list').innerHTML=rows.length?'':'<div class="msg">Sin resultados</div>';
+  const fr=document.createDocumentFragment();
+  rows.forEach(x=>{
+    const r=REV[x.id]||{};
+    const el=document.createElement('div');
+    el.className='it '+x.g+(r.e==='ok'?' rev':'');
+    el.innerHTML=`<div class="d">${esc(x.d)}</div>
+      <div class="m">${esc(x.cod)} · ${esc(x.cat)} · caja de ${x.emp}</div>
+      <div class="st"><span class="pill">Local: ${fmt(x.loc)}</span><span class="pill">Depósito: ${fmt(x.dep)}</span><span class="pill t ${x.tot<0?'neg':''}">Sistema: ${fmt(x.tot)}</span></div>
+      <div class="row"><label>Conteo real</label><input type="number" inputmode="numeric" class="cont" value="${r.c??''}"><input class="nota" placeholder="Nota" value="${esc(r.n||'')}"></div>
+      <div class="btns">
+        <button class="ok ${r.e==='ok'?'on':''}" data-e="ok">Revisado OK</button>
+        <button class="rep ${r.e==='rep'?'on':''}" data-e="rep">Reponer</button>
+        <button class="aj ${r.e==='aj'?'on':''}" data-e="aj">Ajustar stock</button>
+      </div>`;
+    el.querySelector('.cont').oninput=ev=>save(x.id,{c:ev.target.value===''?null:Number(ev.target.value)});
+    el.querySelector('.nota').oninput=ev=>save(x.id,{n:ev.target.value.slice(0,200)});
+    el.querySelectorAll('.btns button').forEach(b=>b.onclick=()=>{
+      const e=b.dataset.e,nuevo=(REV[x.id]||{}).e===e?'':e;
+      save(x.id,{e:nuevo});
+      el.querySelectorAll('.btns button').forEach(z=>z.classList.toggle('on',z.dataset.e===nuevo));
+      el.classList.toggle('rev',nuevo==='ok');
+    });
+    fr.appendChild(el);
+  });
+  $('list').appendChild(fr);
+  updateHead();
+}
+function copiar(){
+  const L={ok:'OK',rep:'REPONER',aj:'AJUSTAR'};
+  const t=DATA.filter(x=>REV[x.id]&&(REV[x.id].e||REV[x.id].c!=null||REV[x.id].n)).map(x=>{const r=REV[x.id];
+    return [x.cod.split(',')[0],x.d,'sistema '+fmt(x.tot),r.c!=null?'real '+r.c:'',L[r.e]||'',r.n||''].filter(Boolean).join(' | ')}).join('\n');
+  const done=ok=>{$('copy').textContent=ok?'Copiado ✔':'No se pudo copiar';setTimeout(()=>$('copy').textContent='Copiar resumen',2000)};
+  try{navigator.clipboard.writeText(t||'Sin cambios').then(()=>done(true),()=>done(false))}catch(e){done(false)}
+}
+if(!quien){ try{ quien=(window.prompt('¿Quién revisa? (tu nombre)')||'').slice(0,40); localStorage.setItem('quien',quien);}catch(e){} }
+init();
+</script>
+</body>
+</html>
