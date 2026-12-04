@@ -42,6 +42,14 @@ h1{margin:0;font-size:17px}
 .foot{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--bd);padding:8px 12px;display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mut)}
 .foot button{margin-left:auto;padding:8px 12px;border:1px solid var(--ac);background:#fff;color:var(--ac);border-radius:8px;cursor:pointer}
 .msg{padding:30px;text-align:center;color:var(--mut)}
+.foot #salir{margin-left:0;border-color:var(--bd);color:var(--mut)}
+#login{position:fixed;inset:0;z-index:20;background:var(--bg);display:none;align-items:center;justify-content:center;padding:20px}
+#login form{background:#fff;border:1px solid var(--bd);border-radius:12px;padding:22px;width:100%;max-width:340px;display:grid;gap:10px}
+#login h2{margin:0 0 4px;font-size:18px;color:var(--ac)}
+#login input{padding:11px;border:1px solid var(--bd);border-radius:8px;font-size:16px}
+#login button{padding:11px;border:0;border-radius:8px;background:var(--ac);color:#fff;font-size:16px;cursor:pointer}
+#login button:disabled{opacity:.6}
+#lerr{color:var(--bad);font-size:13px;min-height:1em}
 </style>
 </head>
 <body>
@@ -63,7 +71,14 @@ h1{margin:0;font-size:17px}
   </select>
 </div>
 <div class="list" id="list"><div class="msg">Cargando…</div></div>
-<div class="foot"><span id="sync">Sin conexión de guardado</span><button id="copy">Copiar resumen</button></div>
+<div class="foot"><span id="sync">Sin conexión de guardado</span><button id="copy">Copiar resumen</button><button id="salir">Salir</button></div>
+<div id="login"><form id="lform" autocomplete="on">
+  <h2>Revisión de stock</h2>
+  <input id="lu" name="username" autocomplete="username" autocapitalize="none" placeholder="Usuario" required>
+  <input id="lp" name="password" type="password" autocomplete="current-password" placeholder="Contraseña" required>
+  <div id="lerr"></div>
+  <button id="lbtn" type="submit">Entrar</button>
+</form></div>
 
 <script>window.CFG={url:"https://nhfsqfgmzesghajsghik.supabase.co",key:"sb_publishable_41VoVy8ksdylyRQo93vkoA_FRA-ZcV_"};</script>
 <script>
@@ -73,8 +88,48 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Number.isInteger(n)?String(n):n.toFixed(1);
 
+// --- Sesión (Supabase Auth, usuario + contraseña) ---
+const DOM='@stock.local';
+let SES=null; try{SES=JSON.parse(localStorage.getItem('ses')||'null')}catch(e){}
+let refreshing=null;
+async function authReq(grant,body,u){
+  const r=await fetch(CFG.url+'/auth/v1/token?grant_type='+grant,{method:'POST',headers:{apikey:CFG.key,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!r.ok) throw r.status;
+  const j=await r.json();
+  SES={at:j.access_token,rt:j.refresh_token,exp:Date.now()+(j.expires_in-60)*1000,u:u||(SES&&SES.u)};
+  try{localStorage.setItem('ses',JSON.stringify(SES))}catch(e){}
+}
+async function token(force){
+  if(!SES) throw 'login';
+  if(force||Date.now()>SES.exp){
+    if(!refreshing) refreshing=authReq('refresh_token',{refresh_token:SES.rt}).finally(()=>refreshing=null);
+    try{await refreshing}catch(e){ if(e===400||e===401||e===403) salir(); throw e; }
+  }
+  return SES.at;
+}
+async function api(path,opt={},retry=true){
+  const t=await token();
+  const r=await fetch(CFG.url+'/rest/v1/'+path,Object.assign({},opt,{headers:Object.assign({apikey:CFG.key,Authorization:'Bearer '+t,'Content-Type':'application/json'},opt.headers||{})}));
+  if(r.status===401&&retry){ await token(true); return api(path,opt,false); }
+  return r;
+}
+function salir(){ try{localStorage.removeItem('ses')}catch(e){} SES=null; location.reload(); }
+function pedirLogin(){
+  $('login').style.display='flex'; $('lu').focus();
+  $('lform').onsubmit=async ev=>{
+    ev.preventDefault(); $('lerr').textContent=''; $('lbtn').disabled=true;
+    const u=$('lu').value.trim().toLowerCase();
+    try{ SES=null; await authReq('password',{email:u+DOM,password:$('lp').value},u); $('login').style.display='none'; init(); }
+    catch(e){ $('lerr').textContent=e===400?'Usuario o contraseña incorrectos':'No se pudo conectar, probá de nuevo'; }
+    $('lbtn').disabled=false;
+  };
+}
+
 async function init(){
-  try{ const rr=await fetch(CFG.url+'/rest/v1/productos_revision?select=*&order=id',{headers:{apikey:CFG.key,Authorization:'Bearer '+CFG.key}}); if(!rr.ok) throw 0; DATA=(await rr.json()).map(x=>{const loc=+x.loc,dep=+x.dep,tot=loc+dep;return {id:'p'+x.id,cod:x.cod,d:x.d,cat:x.cat,emp:x.emp,loc,dep,tot,g:tot<0?'neg':tot===0?'cero':'bajo'}}); }catch(e){ $('list').innerHTML='<div class="msg">No se pudo cargar la lista.</div>'; return; }
+  if(!SES){ pedirLogin(); return; }
+  $('salir').onclick=()=>{ if(confirm('¿Cerrar sesión?')) salir(); };
+  $('salir').textContent='Salir ('+SES.u+')';
+  try{ const rr=await api('productos_revision?select=*&order=id'); if(!rr.ok) throw 0; DATA=(await rr.json()).map(x=>{const loc=+x.loc,dep=+x.dep,tot=loc+dep;return {id:'p'+x.id,cod:x.cod,d:x.d,cat:x.cat,emp:x.emp,loc,dep,tot,g:tot<0?'neg':tot===0?'cero':'bajo'}}); if(!DATA.length){ $('list').innerHTML='<div class="msg">Este usuario no tiene acceso a la lista.</div>'; return; } }catch(e){ $('list').innerHTML='<div class="msg">No se pudo cargar la lista.</div>'; return; }
   const cats=[...new Set(DATA.map(x=>x.cat))].sort();
   $('cat').innerHTML='<option value="">Todas las categorías</option>'+cats.map(c=>`<option>${esc(c)}</option>`).join('');
   ['q','cat','est'].forEach(i=>$(i).addEventListener('input',render));
@@ -82,12 +137,9 @@ async function init(){
   render();
   connect();
 }
-const H=()=>({apikey:CFG.key,Authorization:'Bearer '+CFG.key,'Content-Type':'application/json'});
-const T=()=>CFG.url.replace(/\/$/,'')+'/rest/v1/revisiones_stock';
-let quien=''; try{quien=localStorage.getItem('quien')||''}catch(e){}
 async function cargar(){
   try{
-    const r=await fetch(T()+'?select=*',{headers:H()});
+    const r=await api('revisiones_stock?select=*');
     if(!r.ok) throw 0;
     const rows=await r.json(); const m={};
     rows.forEach(x=>{m[x.id]={e:x.estado||'',c:x.conteo,n:x.nota||'',p:x.por||''}});
@@ -106,8 +158,8 @@ function save(id,patch){
   timers[id]=setTimeout(async()=>{
     const r=REV[id];
     try{
-      const res=await fetch(T(),{method:'POST',headers:Object.assign(H(),{Prefer:'resolution=merge-duplicates,return=minimal'}),
-        body:JSON.stringify({id,estado:r.e||'',conteo:r.c==null?null:r.c,nota:r.n||'',por:quien,updated_at:new Date().toISOString()})});
+      const res=await api('revisiones_stock',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},
+        body:JSON.stringify({id,estado:r.e||'',conteo:r.c==null?null:r.c,nota:r.n||'',por:SES.u,updated_at:new Date().toISOString()})});
       if(!res.ok) throw 0; delete pend[id]; $('sync').textContent='Guardado y compartido ✔';
     }catch(e){ $('sync').textContent='Error al guardar — se reintenta'; setTimeout(()=>save(id,{}),5000); }
   },500);
@@ -159,7 +211,6 @@ function copiar(){
   const done=ok=>{$('copy').textContent=ok?'Copiado ✔':'No se pudo copiar';setTimeout(()=>$('copy').textContent='Copiar resumen',2000)};
   try{navigator.clipboard.writeText(t||'Sin cambios').then(()=>done(true),()=>done(false))}catch(e){done(false)}
 }
-if(!quien){ try{ quien=(window.prompt('¿Quién revisa? (tu nombre)')||'').slice(0,40); localStorage.setItem('quien',quien);}catch(e){} }
 init();
 </script>
 </body>
