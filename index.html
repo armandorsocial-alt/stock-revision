@@ -59,7 +59,7 @@ h1{margin:0;font-size:17px}
 </head>
 <body>
 <header>
-  <h1>Revisión de stock bajo</h1>
+  <h1>Revisión de stock bajo <span id="fstock" style="font-weight:400;font-size:13px;opacity:.9"></span></h1>
   <div class="sub" id="prog">Cargando…</div>
   <div class="sub" id="porq"></div>
   <div class="bar"><i id="bar"></i></div>
@@ -150,6 +150,7 @@ async function cargar(){
     if(!r.ok) throw 0;
     const rows=await r.json(); const m={};
     rows.forEach(x=>{m[x.id]={e:x.estado||'',c:x.conteo,n:x.nota||'',p:x.por||'',t:x.updated_at}});
+    try{ const rc=await api('config?select=valor&clave=eq.fecha_stock'); if(rc.ok){ const c=(await rc.json())[0]; if(c){ const [y,mo,d]=c.valor.split('-'); $('fstock').textContent=`· Stock al ${d}/${mo}/${y}`; } } }catch(e){}
     try{ const rh=await api('revisiones_historial?select=*&order=at.desc,id.desc&limit=5000'); if(rh.ok){ const h={}; (await rh.json()).forEach(x=>{(h[x.revision_id]=h[x.revision_id]||[]).push(x)}); HIST=h; } }catch(e){}
     const quienes=[...new Set(rows.map(x=>x.por).filter(Boolean))].sort(), sel=$('por'), v=sel.value;
     sel.innerHTML='<option value="">Todos los encargados</option>'+quienes.map(q=>`<option value="${esc(q)}">${esc(nom(q))}</option>`).join(''); sel.value=v;
