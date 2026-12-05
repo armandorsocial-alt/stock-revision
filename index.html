@@ -42,6 +42,11 @@ h1{margin:0;font-size:17px}
 .foot{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--bd);padding:8px 12px;display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mut)}
 .foot button{margin-left:auto;padding:8px 12px;border:1px solid var(--ac);background:#fff;color:var(--ac);border-radius:8px;cursor:pointer}
 .msg{padding:30px;text-align:center;color:var(--mut)}
+.who{font-size:12px;color:var(--mut);margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.who b{color:var(--tx)}
+.who button{margin-left:auto;border:1px solid var(--bd);background:#fff;border-radius:6px;padding:3px 8px;font-size:12px;cursor:pointer;color:var(--ac)}
+.hl{margin:6px 0 0;padding:6px 8px;background:#f6f8fa;border-radius:8px;font-size:12px;list-style:none;display:grid;gap:4px}
+.hl li span{color:var(--mut)}
 .foot #salir{margin-left:0;border-color:var(--bd);color:var(--mut)}
 #login{position:fixed;inset:0;z-index:20;background:var(--bg);display:none;align-items:center;justify-content:center;padding:20px}
 #login form{background:#fff;border:1px solid var(--bd);border-radius:12px;padding:22px;width:100%;max-width:340px;display:grid;gap:10px}
@@ -56,6 +61,7 @@ h1{margin:0;font-size:17px}
 <header>
   <h1>Revisión de stock bajo</h1>
   <div class="sub" id="prog">Cargando…</div>
+  <div class="sub" id="porq"></div>
   <div class="bar"><i id="bar"></i></div>
 </header>
 <div class="tabs" id="tabs"></div>
@@ -69,6 +75,7 @@ h1{margin:0;font-size:17px}
     <option value="rep">A reponer</option>
     <option value="aj">A ajustar</option>
   </select>
+  <select id="por"><option value="">Todos los encargados</option></select>
 </div>
 <div class="list" id="list"><div class="msg">Cargando…</div></div>
 <div class="foot"><span id="sync">Sin conexión de guardado</span><button id="copy">Copiar resumen</button><button id="salir">Salir</button></div>
@@ -132,7 +139,7 @@ async function init(){
   try{ const rr=await api('productos_revision?select=*&order=id'); if(!rr.ok) throw 0; DATA=(await rr.json()).map(x=>{const loc=+x.loc,dep=+x.dep,tot=loc+dep;return {id:'p'+x.id,cod:x.cod,d:x.d,cat:x.cat,emp:x.emp,loc,dep,tot,g:tot<0?'neg':tot===0?'cero':'bajo'}}); if(!DATA.length){ $('list').innerHTML='<div class="msg">Este usuario no tiene acceso a la lista.</div>'; return; } }catch(e){ $('list').innerHTML='<div class="msg">No se pudo cargar la lista.</div>'; return; }
   const cats=[...new Set(DATA.map(x=>x.cat))].sort();
   $('cat').innerHTML='<option value="">Todas las categorías</option>'+cats.map(c=>`<option>${esc(c)}</option>`).join('');
-  ['q','cat','est'].forEach(i=>$(i).addEventListener('input',render));
+  ['q','cat','est','por'].forEach(i=>$(i).addEventListener('input',render));
   $('copy').onclick=copiar;
   render();
   connect();
@@ -142,16 +149,29 @@ async function cargar(){
     const r=await api('revisiones_stock?select=*');
     if(!r.ok) throw 0;
     const rows=await r.json(); const m={};
-    rows.forEach(x=>{m[x.id]={e:x.estado||'',c:x.conteo,n:x.nota||'',p:x.por||''}});
+    rows.forEach(x=>{m[x.id]={e:x.estado||'',c:x.conteo,n:x.nota||'',p:x.por||'',t:x.updated_at}});
+    try{ const rh=await api('revisiones_historial?select=*&order=at.desc,id.desc&limit=5000'); if(rh.ok){ const h={}; (await rh.json()).forEach(x=>{(h[x.revision_id]=h[x.revision_id]||[]).push(x)}); HIST=h; } }catch(e){}
+    const quienes=[...new Set(rows.map(x=>x.por).filter(Boolean))].sort(), sel=$('por'), v=sel.value;
+    sel.innerHTML='<option value="">Todos los encargados</option>'+quienes.map(q=>`<option value="${esc(q)}">${esc(nom(q))}</option>`).join(''); sel.value=v;
     if(!Object.keys(pend).length){REV=m; $('sync').textContent='Guardado y compartido ✔'; const ae=document.activeElement; if(!ae||ae.tagName!=='INPUT') render(); else updateHead();}
   }catch(e){ $('sync').textContent='Sin conexión — reintentando'; }
 }
 function connect(){
   db=true; cargar(); setInterval(cargar,20000);
 }
-const pend={};
+const pend={}; let HIST={}; const ABIERTO=new Set(); let recargaT=null;
+const nom=u=>u?u.charAt(0).toUpperCase()+u.slice(1):'';
+const fh=t=>t?new Date(t).toLocaleString('es-PY',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+const EST={'':'Pendiente',ok:'Revisado OK',rep:'Reponer',aj:'Ajustar stock'};
+function cambioTxt(h){
+  const c=[];
+  if((h.estado_ant||'')!==(h.estado||'')) c.push(`Estado: ${EST[h.estado_ant||'']} → ${EST[h.estado||'']}`);
+  if(h.conteo_ant!==h.conteo) c.push(`Conteo: ${h.conteo_ant??'—'} → ${h.conteo??'—'}`);
+  if((h.nota_ant||'')!==(h.nota||'')) c.push(`Nota: “${esc(h.nota||'—')}”`);
+  return c.join(' · ')||'Sin cambios';
+}
 function save(id,patch){
-  REV[id]=Object.assign({},REV[id]||{},patch);
+  REV[id]=Object.assign({},REV[id]||{},patch,{p:SES.u,t:new Date().toISOString()});
   updateHead();
   if(!db) return;
   clearTimeout(timers[id]); pend[id]=1;
@@ -161,6 +181,7 @@ function save(id,patch){
       const res=await api('revisiones_stock',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},
         body:JSON.stringify({id,estado:r.e||'',conteo:r.c==null?null:r.c,nota:r.n||'',por:SES.u,updated_at:new Date().toISOString()})});
       if(!res.ok) throw 0; delete pend[id]; $('sync').textContent='Guardado y compartido ✔';
+      clearTimeout(recargaT); recargaT=setTimeout(cargar,2500);
     }catch(e){ $('sync').textContent='Error al guardar — se reintenta'; setTimeout(()=>save(id,{}),5000); }
   },500);
 }
@@ -168,14 +189,16 @@ function updateHead(){
   const tot=DATA.length,hechos=DATA.filter(x=>(REV[x.id]||{}).e).length;
   $('prog').textContent=`${hechos} de ${tot} revisados`;
   $('bar').style.width=(tot?hechos/tot*100:0)+'%';
+  const cnt={}; DATA.forEach(x=>{const r=REV[x.id]; if(r&&r.e&&r.p) cnt[r.p]=(cnt[r.p]||0)+1});
+  $('porq').textContent=Object.keys(cnt).sort().map(k=>`${nom(k)}: ${cnt[k]}`).join(' · ');
   GR.forEach(g=>{const n=DATA.filter(x=>x.g===g.k),h=n.filter(x=>(REV[x.id]||{}).e).length;const el=document.querySelector(`[data-g=${g.k}] small`);if(el)el.textContent=`${h}/${n.length}`});
 }
 function render(){
   $('tabs').innerHTML=GR.map(g=>`<div class="tab ${g.k===grupo?'on':''}" data-g="${g.k}">${g.t}<b>${DATA.filter(x=>x.g===g.k).length}</b><small></small></div>`).join('');
   document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{grupo=t.dataset.g;render()});
-  const q=$('q').value.trim().toLowerCase(),cat=$('cat').value,est=$('est').value;
+  const q=$('q').value.trim().toLowerCase(),cat=$('cat').value,est=$('est').value,por=$('por').value;
   const rows=DATA.filter(x=>x.g===grupo&&(!cat||x.cat===cat)&&(!q||(x.d+' '+x.cod).toLowerCase().includes(q))).filter(x=>{
-    const e=(REV[x.id]||{}).e||''; return !est||(est==='pend'?!e:e===est)});
+    const r=REV[x.id]||{},e=r.e||''; return (!est||(est==='pend'?!e:e===est))&&(!por||r.p===por)});
   $('list').innerHTML=rows.length?'':'<div class="msg">Sin resultados</div>';
   const fr=document.createDocumentFragment();
   rows.forEach(x=>{
@@ -190,7 +213,10 @@ function render(){
         <button class="ok ${r.e==='ok'?'on':''}" data-e="ok">Revisado OK</button>
         <button class="rep ${r.e==='rep'?'on':''}" data-e="rep">Reponer</button>
         <button class="aj ${r.e==='aj'?'on':''}" data-e="aj">Ajustar stock</button>
-      </div>`;
+      </div>
+      ${r.p?`<div class="who">Último cambio: <b>${esc(nom(r.p))}</b> · ${fh(r.t)}${(HIST[x.id]||[]).length?`<button class="hb">${ABIERTO.has(x.id)?'Ocultar':'Ver'} cambios (${HIST[x.id].length})</button>`:''}</div>`:''}
+      ${ABIERTO.has(x.id)&&HIST[x.id]?`<ul class="hl">${HIST[x.id].map(h=>`<li><span>${fh(h.at)} · <b>${esc(nom(h.por))}</b>:</span> ${cambioTxt(h)}</li>`).join('')}</ul>`:''}`;
+    const hb=el.querySelector('.hb'); if(hb) hb.onclick=()=>{ ABIERTO.has(x.id)?ABIERTO.delete(x.id):ABIERTO.add(x.id); render(); };
     el.querySelector('.cont').oninput=ev=>save(x.id,{c:ev.target.value===''?null:Number(ev.target.value)});
     el.querySelector('.nota').oninput=ev=>save(x.id,{n:ev.target.value.slice(0,200)});
     el.querySelectorAll('.btns button').forEach(b=>b.onclick=()=>{
@@ -198,6 +224,7 @@ function render(){
       save(x.id,{e:nuevo});
       el.querySelectorAll('.btns button').forEach(z=>z.classList.toggle('on',z.dataset.e===nuevo));
       el.classList.toggle('rev',nuevo==='ok');
+      render();
     });
     fr.appendChild(el);
   });
@@ -207,7 +234,7 @@ function render(){
 function copiar(){
   const L={ok:'OK',rep:'REPONER',aj:'AJUSTAR'};
   const t=DATA.filter(x=>REV[x.id]&&(REV[x.id].e||REV[x.id].c!=null||REV[x.id].n)).map(x=>{const r=REV[x.id];
-    return [x.cod.split(',')[0],x.d,'sistema '+fmt(x.tot),r.c!=null?'real '+r.c:'',L[r.e]||'',r.n||''].filter(Boolean).join(' | ')}).join('\n');
+    return [x.cod.split(',')[0],x.d,'sistema '+fmt(x.tot),r.c!=null?'real '+r.c:'',L[r.e]||'',r.n||'',r.p?'por '+nom(r.p):''].filter(Boolean).join(' | ')}).join('\n');
   const done=ok=>{$('copy').textContent=ok?'Copiado ✔':'No se pudo copiar';setTimeout(()=>$('copy').textContent='Copiar resumen',2000)};
   try{navigator.clipboard.writeText(t||'Sin cambios').then(()=>done(true),()=>done(false))}catch(e){done(false)}
 }
