@@ -34,8 +34,10 @@ h1{margin:0;font-size:17px}
 .row label{font-size:12px;color:var(--mut);white-space:nowrap}
 .row input{padding:8px;border:1px solid var(--bd);border-radius:8px;font-size:15px;width:84px}
 .row input.nota{flex:1;width:auto}
-.conf{display:block;width:100%;margin-top:8px;padding:11px 8px;border:2px solid var(--ok);background:#fff;color:var(--ok);border-radius:8px;font-size:15px;font-weight:600;cursor:pointer}
-.conf.on{background:var(--ok);color:#fff}
+.conf{display:block;width:100%;margin-top:8px;padding:10px 8px;border:2px dashed #6f42c1;background:#fff;color:#6f42c1;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer}
+.conf.on{background:#6f42c1;color:#fff;border-style:solid}
+.csis{margin-top:8px;padding:7px 9px;border-radius:8px;background:#f3ecfb;color:#4b2a86;font-size:13px}
+.csis.warn{background:#fff4e5;color:#8a4b00;margin-top:4px}
 .btns{display:flex;gap:6px;margin-top:8px}
 .btns button{flex:1;padding:9px 4px;border:1px solid var(--bd);background:#fff;border-radius:8px;font-size:13px;cursor:pointer}
 .btns button.on.ok{background:var(--ok);color:#fff;border-color:var(--ok)}
@@ -76,6 +78,8 @@ h1{margin:0;font-size:17px}
     <option value="ok">Revisados</option>
     <option value="rep">A reponer</option>
     <option value="aj">A ajustar</option>
+    <option value="conf">Confirmados con sistema</option>
+    <option value="noconf">Sin confirmar con sistema</option>
   </select>
   <select id="por"><option value="">Todos los encargados</option></select>
 </div>
@@ -138,6 +142,7 @@ async function init(){
   if(!SES){ pedirLogin(); return; }
   $('salir').onclick=()=>{ if(confirm('¿Cerrar sesión?')) salir(); };
   $('salir').textContent='Salir ('+SES.u+')';
+  try{ const rp=await api('encargados?select=puede_confirmar'); if(rp.ok){ const j=await rp.json(); PUEDE=!!(j[0]&&j[0].puede_confirmar); } }catch(e){}
   try{ const rr=await api('productos_revision?select=*&order=id'); if(!rr.ok) throw 0; DATA=(await rr.json()).map(x=>{const loc=+x.loc,dep=+x.dep,tot=loc+dep;return {id:'p'+x.id,cod:x.cod,d:x.d,cat:x.cat,emp:x.emp,loc,dep,tot,g:tot<0?'neg':tot===0?'cero':'bajo'}}); if(!DATA.length){ $('list').innerHTML='<div class="msg">Este usuario no tiene acceso a la lista.</div>'; return; } }catch(e){ $('list').innerHTML='<div class="msg">No se pudo cargar la lista.</div>'; return; }
   const cats=[...new Set(DATA.map(x=>x.cat))].sort();
   $('cat').innerHTML='<option value="">Todas las categorías</option>'+cats.map(c=>`<option>${esc(c)}</option>`).join('');
@@ -152,6 +157,7 @@ async function cargar(){
     if(!r.ok) throw 0;
     const rows=await r.json(); const m={};
     rows.forEach(x=>{m[x.id]={e:x.estado||'',c:x.conteo,n:x.nota||'',p:x.por||'',t:x.updated_at}});
+    try{ const rf=await api('confirmaciones_sistema?select=*'); if(rf.ok){ const c={}; (await rf.json()).forEach(x=>{c[x.revision_id]=x}); CONF=c; } }catch(e){}
     try{ const rc=await api('config?select=valor&clave=eq.fecha_stock'); if(rc.ok){ const c=(await rc.json())[0]; if(c){ const [y,mo,d]=c.valor.split('-'); $('fstock').textContent=`· Stock al ${d}/${mo}/${y}`; } } }catch(e){}
     try{ const rh=await api('revisiones_historial?select=*&order=at.desc,id.desc&limit=5000'); if(rh.ok){ const h={}; (await rh.json()).forEach(x=>{(h[x.revision_id]=h[x.revision_id]||[]).push(x)}); HIST=h; } }catch(e){}
     const quienes=[...new Set(rows.map(x=>x.por).filter(Boolean))].sort(), sel=$('por'), v=sel.value;
@@ -162,7 +168,7 @@ async function cargar(){
 function connect(){
   db=true; cargar(); setInterval(cargar,20000);
 }
-const pend={}; let HIST={}; const ABIERTO=new Set(); let recargaT=null;
+const pend={}; let HIST={}, CONF={}, PUEDE=false; const ABIERTO=new Set(); let recargaT=null;
 const nom=u=>u?u.charAt(0).toUpperCase()+u.slice(1):'';
 const fh=t=>t?new Date(t).toLocaleString('es-PY',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
 const EST={'':'Pendiente',ok:'Revisado OK',rep:'Reponer',aj:'Ajustar stock'};
@@ -193,7 +199,8 @@ function updateHead(){
   $('prog').textContent=`${hechos} de ${tot} revisados`;
   $('bar').style.width=(tot?hechos/tot*100:0)+'%';
   const cnt={}; DATA.forEach(x=>{const r=REV[x.id]; if(r&&r.e&&r.p) cnt[r.p]=(cnt[r.p]||0)+1});
-  $('porq').textContent=Object.keys(cnt).sort().map(k=>`${nom(k)}: ${cnt[k]}`).join(' · ');
+  const nc=DATA.filter(x=>CONF[x.id]).length;
+  $('porq').textContent=Object.keys(cnt).sort().map(k=>`${nom(k)}: ${cnt[k]}`).join(' · ')+(nc?` · Confirmados con sistema: ${nc}`:'');
   GR.forEach(g=>{const n=DATA.filter(x=>x.g===g.k),h=n.filter(x=>(REV[x.id]||{}).e).length;const el=document.querySelector(`[data-g=${g.k}] small`);if(el)el.textContent=`${h}/${n.length}`});
 }
 function render(){
@@ -201,7 +208,7 @@ function render(){
   document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{grupo=t.dataset.g;render()});
   const q=$('q').value.trim().toLowerCase(),cat=$('cat').value,est=$('est').value,por=$('por').value;
   const rows=DATA.filter(x=>x.g===grupo&&(!cat||x.cat===cat)&&(!q||(x.d+' '+x.cod).toLowerCase().includes(q))).filter(x=>{
-    const r=REV[x.id]||{},e=r.e||''; return (!est||(est==='pend'?!e:e===est))&&(!por||r.p===por)});
+    const r=REV[x.id]||{},e=r.e||''; const cf=!!CONF[x.id]; return (!est||(est==='pend'?!e:est==='conf'?cf:est==='noconf'?!cf:e===est))&&(!por||r.p===por)});
   $('list').innerHTML=rows.length?'':'<div class="msg">Sin resultados</div>';
   const fr=document.createDocumentFragment();
   rows.forEach(x=>{
@@ -212,21 +219,27 @@ function render(){
       <div class="m">${esc(x.cod)} · ${esc(x.cat)} · caja de ${x.emp}</div>
       <div class="st"><span class="pill">Local: ${fmt(x.loc)}</span><span class="pill">Depósito: ${fmt(x.dep)}</span><span class="pill t ${x.tot<0?'neg':''}">Sistema: ${fmt(x.tot)}</span></div>
       <div class="row"><label>Conteo real</label><input type="number" inputmode="numeric" class="cont" value="${r.c??''}"><input class="nota" placeholder="Nota" value="${esc(r.n||'')}"></div>
-      ${x.tot>=0?`<button class="conf ${r.e==='ok'&&r.c!=null&&Number(r.c)===x.tot?'on':''}">${r.e==='ok'&&r.c!=null&&Number(r.c)===x.tot?'✓ Confirmado: coincide con el sistema ('+fmt(x.tot)+')':'✓ Confirmar: coincide con el sistema ('+fmt(x.tot)+')'}</button>`:''}
       <div class="btns">
         <button class="ok ${r.e==='ok'?'on':''}" data-e="ok">Revisado OK</button>
         <button class="rep ${r.e==='rep'?'on':''}" data-e="rep">Reponer</button>
         <button class="aj ${r.e==='aj'?'on':''}" data-e="aj">Ajustar stock</button>
       </div>
+      ${PUEDE?`<button class="conf ${CONF[x.id]?'on':''}">${CONF[x.id]?'✓ Confirmado con sistema (tocar para quitar)':'Confirmar con sistema de ventas'}</button>`:''}
+      ${CONF[x.id]?`<div class="csis">✓ Confirmado con sistema por <b>${esc(nom(CONF[x.id].por))}</b> · ${fh(CONF[x.id].at)}</div>${(CONF[x.id].conteo??null)!==(r.c??null)?'<div class="csis warn">⚠ El conteo cambió después de confirmar</div>':''}`:''}
       ${r.p?`<div class="who">Último cambio: <b>${esc(nom(r.p))}</b> · ${fh(r.t)}${(HIST[x.id]||[]).length?`<button class="hb">${ABIERTO.has(x.id)?'Ocultar':'Ver'} cambios (${HIST[x.id].length})</button>`:''}</div>`:''}
       ${ABIERTO.has(x.id)&&HIST[x.id]?`<ul class="hl">${HIST[x.id].map(h=>`<li><span>${fh(h.at)} · <b>${esc(nom(h.por))}</b>:</span> ${cambioTxt(h)}</li>`).join('')}</ul>`:''}`;
     const hb=el.querySelector('.hb'); if(hb) hb.onclick=()=>{ ABIERTO.has(x.id)?ABIERTO.delete(x.id):ABIERTO.add(x.id); render(); };
     el.querySelector('.cont').oninput=ev=>save(x.id,{c:ev.target.value===''?null:Number(ev.target.value)});
     el.querySelector('.nota').oninput=ev=>save(x.id,{n:ev.target.value.slice(0,200)});
-    const cf=el.querySelector('.conf'); if(cf) cf.onclick=()=>{
-      const ya=r.e==='ok'&&r.c!=null&&Number(r.c)===x.tot;
-      save(x.id,ya?{e:'',c:null}:{e:'ok',c:x.tot});
+    const cf=el.querySelector('.conf'); if(cf) cf.onclick=async()=>{
+      const ya=CONF[x.id], antes=ya;
+      if(ya) delete CONF[x.id]; else CONF[x.id]={revision_id:x.id,por:SES.u,at:new Date().toISOString(),conteo:r.c??null};
       render();
+      try{
+        const res=ya?await api('confirmaciones_sistema?revision_id=eq.'+encodeURIComponent(x.id),{method:'DELETE',headers:{Prefer:'return=minimal'}})
+          :await api('confirmaciones_sistema',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({revision_id:x.id,conteo:r.c??null})});
+        if(!res.ok) throw 0; $('sync').textContent='Guardado y compartido ✔';
+      }catch(e){ if(antes) CONF[x.id]=antes; else delete CONF[x.id]; render(); $('sync').textContent='No se pudo guardar la confirmación'; }
     };
     el.querySelectorAll('.btns button').forEach(b=>b.onclick=()=>{
       const e=b.dataset.e,nuevo=(REV[x.id]||{}).e===e?'':e;
