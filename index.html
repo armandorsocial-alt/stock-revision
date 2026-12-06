@@ -75,7 +75,7 @@ h1{margin:0;font-size:17px}
   <select id="est">
     <option value="">Todos los estados</option>
     <option value="pend">Pendientes</option>
-    <option value="ok">Revisados</option>
+    <option value="ok">Contados</option>
     <option value="rep">A reponer</option>
     <option value="aj">A ajustar</option>
     <option value="conf">Confirmados con sistema</option>
@@ -171,7 +171,7 @@ function connect(){
 const pend={}; let HIST={}, CONF={}, PUEDE=false; const ABIERTO=new Set(); let recargaT=null;
 const nom=u=>u?u.charAt(0).toUpperCase()+u.slice(1):'';
 const fh=t=>t?new Date(t).toLocaleString('es-PY',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
-const EST={'':'Pendiente',ok:'Revisado OK',rep:'Reponer',aj:'Ajustar stock'};
+const EST={'':'Pendiente',ok:'Contado',rep:'Reponer',aj:'Ajustar stock'};
 function cambioTxt(h){
   const c=[];
   if((h.estado_ant||'')!==(h.estado||'')) c.push(`Estado: ${EST[h.estado_ant||'']} → ${EST[h.estado||'']}`);
@@ -220,7 +220,7 @@ function render(){
       <div class="st"><span class="pill">Local: ${fmt(x.loc)}</span><span class="pill">Depósito: ${fmt(x.dep)}</span><span class="pill t ${x.tot<0?'neg':''}">Sistema: ${fmt(x.tot)}</span></div>
       <div class="row"><label>Conteo real</label><input type="number" inputmode="numeric" class="cont" value="${r.c??''}"><input class="nota" placeholder="Nota" value="${esc(r.n||'')}"></div>
       <div class="btns">
-        <button class="ok ${r.e==='ok'?'on':''}" data-e="ok">Revisado OK</button>
+        <button class="ok ${r.e==='ok'?'on':''}" data-e="ok">Contado</button>
         <button class="rep ${r.e==='rep'?'on':''}" data-e="rep">Reponer</button>
         <button class="aj ${r.e==='aj'?'on':''}" data-e="aj">Ajustar stock</button>
       </div>
@@ -254,7 +254,7 @@ function render(){
   updateHead();
 }
 function copiar(){
-  const L={ok:'OK',rep:'REPONER',aj:'AJUSTAR'};
+  const L={ok:'CONTADO',rep:'REPONER',aj:'AJUSTAR'};
   const t=DATA.filter(x=>REV[x.id]&&(REV[x.id].e||REV[x.id].c!=null||REV[x.id].n)).map(x=>{const r=REV[x.id];
     return [x.cod.split(',')[0],x.d,'sistema '+fmt(x.tot),r.c!=null?'real '+r.c:'',L[r.e]||'',r.n||'',r.p?'por '+nom(r.p):''].filter(Boolean).join(' | ')}).join('\n');
   const done=ok=>{$('copy').textContent=ok?'Copiado ✔':'No se pudo copiar';setTimeout(()=>$('copy').textContent='Copiar resumen',2000)};
