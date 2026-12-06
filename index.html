@@ -34,6 +34,8 @@ h1{margin:0;font-size:17px}
 .row label{font-size:12px;color:var(--mut);white-space:nowrap}
 .row input{padding:8px;border:1px solid var(--bd);border-radius:8px;font-size:15px;width:84px}
 .row input.nota{flex:1;width:auto}
+.conf{display:block;width:100%;margin-top:8px;padding:11px 8px;border:2px solid var(--ok);background:#fff;color:var(--ok);border-radius:8px;font-size:15px;font-weight:600;cursor:pointer}
+.conf.on{background:var(--ok);color:#fff}
 .btns{display:flex;gap:6px;margin-top:8px}
 .btns button{flex:1;padding:9px 4px;border:1px solid var(--bd);background:#fff;border-radius:8px;font-size:13px;cursor:pointer}
 .btns button.on.ok{background:var(--ok);color:#fff;border-color:var(--ok)}
@@ -210,6 +212,7 @@ function render(){
       <div class="m">${esc(x.cod)} · ${esc(x.cat)} · caja de ${x.emp}</div>
       <div class="st"><span class="pill">Local: ${fmt(x.loc)}</span><span class="pill">Depósito: ${fmt(x.dep)}</span><span class="pill t ${x.tot<0?'neg':''}">Sistema: ${fmt(x.tot)}</span></div>
       <div class="row"><label>Conteo real</label><input type="number" inputmode="numeric" class="cont" value="${r.c??''}"><input class="nota" placeholder="Nota" value="${esc(r.n||'')}"></div>
+      ${x.tot>=0?`<button class="conf ${r.e==='ok'&&r.c!=null&&Number(r.c)===x.tot?'on':''}">${r.e==='ok'&&r.c!=null&&Number(r.c)===x.tot?'✓ Confirmado: coincide con el sistema ('+fmt(x.tot)+')':'✓ Confirmar: coincide con el sistema ('+fmt(x.tot)+')'}</button>`:''}
       <div class="btns">
         <button class="ok ${r.e==='ok'?'on':''}" data-e="ok">Revisado OK</button>
         <button class="rep ${r.e==='rep'?'on':''}" data-e="rep">Reponer</button>
@@ -220,6 +223,11 @@ function render(){
     const hb=el.querySelector('.hb'); if(hb) hb.onclick=()=>{ ABIERTO.has(x.id)?ABIERTO.delete(x.id):ABIERTO.add(x.id); render(); };
     el.querySelector('.cont').oninput=ev=>save(x.id,{c:ev.target.value===''?null:Number(ev.target.value)});
     el.querySelector('.nota').oninput=ev=>save(x.id,{n:ev.target.value.slice(0,200)});
+    const cf=el.querySelector('.conf'); if(cf) cf.onclick=()=>{
+      const ya=r.e==='ok'&&r.c!=null&&Number(r.c)===x.tot;
+      save(x.id,ya?{e:'',c:null}:{e:'ok',c:x.tot});
+      render();
+    };
     el.querySelectorAll('.btns button').forEach(b=>b.onclick=()=>{
       const e=b.dataset.e,nuevo=(REV[x.id]||{}).e===e?'':e;
       save(x.id,{e:nuevo});
