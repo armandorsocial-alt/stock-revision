@@ -76,7 +76,6 @@ h1{margin:0;font-size:17px}
     <option value="">Todos los estados</option>
     <option value="pend">Pendientes</option>
     <option value="ok">Contados</option>
-    <option value="rep">A reponer</option>
     <option value="aj">A ajustar</option>
     <option value="conf">Confirmados con sistema</option>
     <option value="noconf">Sin confirmar con sistema</option>
@@ -221,7 +220,6 @@ function render(){
       <div class="row"><label>Conteo real</label><input type="number" inputmode="numeric" class="cont" value="${r.c??''}"><input class="nota" placeholder="Nota" value="${esc(r.n||'')}"></div>
       <div class="btns">
         <button class="ok ${r.e==='ok'?'on':''}" data-e="ok">Contado</button>
-        <button class="rep ${r.e==='rep'?'on':''}" data-e="rep">Reponer</button>
         <button class="aj ${r.e==='aj'?'on':''}" data-e="aj">Ajustar stock</button>
       </div>
       ${PUEDE?`<button class="conf ${CONF[x.id]?'on':''}">${CONF[x.id]?'✓ Confirmado con sistema (tocar para quitar)':'Confirmar con sistema de ventas'}</button>`:''}
